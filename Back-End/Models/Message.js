@@ -14,6 +14,7 @@ const messageSchema = new mongoose.Schema({
       'AssignedTechnician',
       'MaintenanceRequest',
       'Approved',
+      'Accepted',
       'Rejected',
       'TaskCompleted',
       'Pending',

@@ -125,15 +125,10 @@ export const MessageDetailModal = ({
     const [showRemarksPopup, setShowRemarksPopup] = useState(false);
     const [isSubmittingRemarks, setIsSubmittingRemarks] = useState(false);
     const [showConfirmation, setShowConfirmation] = useState(false);
-    
+
     // NEW: Technician Type States
     const [selectedTechnicianType, setSelectedTechnicianType] = useState("");
     const [technicianTypeError, setTechnicianTypeError] = useState("");
-
-    const [showScheduleCalendar, setShowScheduleCalendar] = useState(false);
-    const [scheduleValue, setScheduleValue] = useState("");
-    const [scheduleError, setScheduleError] = useState("");
-    const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
 
     // Priority level state (for assigning technician)
     const [selectedPriority, setSelectedPriority] = useState("");
@@ -197,38 +192,11 @@ export const MessageDetailModal = ({
     };
 
     // =============================================
-    // NEW: CLICK "CONFIRMED" → OPEN CALENDAR
+    // CLICK "ACCEPT" → DIRECT SEND status: "Accepted" (NO POPUP)
     // =============================================
-    const handleOpenScheduleCalendar = () => {
-        setScheduleValue("");
-        setScheduleError("");
-        setShowScheduleCalendar(true);
-    };
-
-    // =============================================
-    // NEW: USER PICKS SCHEDULE → SUBMIT APPROVAL
-    // =============================================
-    const handleSubmitScheduleApproval = async () => {
-        if (!scheduleValue || String(scheduleValue).trim() === "") {
-            setScheduleError("Please select a schedule date.");
-            return;
-        }
-
-        const parsed = new Date(scheduleValue);
-        if (isNaN(parsed.getTime())) {
-            setScheduleError("Invalid date. Please pick a valid schedule.");
-            return;
-        }
-
-        // Prevent 2027 and above
-        if (parsed.getFullYear() >= 2027) {
-            setScheduleError("Schedule date cannot be in 2027 or later. Please select a date in 2026 or earlier.");
-            return;
-        }
-
-        setScheduleError("");
-        setIsSubmittingSchedule(true);
+    const handleAccept = async () => {
         setIsApproving(true);
+        setApproveSuccess(false);
 
         try {
             const requestId = selectedMessage.data?.RequestID || selectedMessage.data?._id;
@@ -237,16 +205,14 @@ export const MessageDetailModal = ({
             const payload = {
                 RequestId: requestId,
                 MessageId: messageId,
-                status: "Approved",
-                SetSchedule: parsed.toISOString(),
+                status: "Accepted",
             };
 
-            console.log("📤 APPROVAL + SETSCHEDULE PAYLOAD:", JSON.stringify(payload, null, 2));
+            console.log("📤 ACCEPT PAYLOAD:", JSON.stringify(payload, null, 2));
 
             const result = await UpdateAssignTechnician(payload);
-            console.log("Approval response:", result);
+            console.log("Accept response:", result);
 
-            setShowScheduleCalendar(false);
             setApproveSuccess(true);
             setShowConfirmation(true);
 
@@ -256,18 +222,12 @@ export const MessageDetailModal = ({
 
             setTimeout(() => {
                 onClose();
-            }, 2000);
+            }, 1500);
 
         } catch (error) {
-            console.error("❌ Error approving request:", error);
-            setScheduleError(
-                error?.response?.data?.message ||
-                error?.message ||
-                "Failed to approve request."
-            );
+            console.error("❌ Error accepting request:", error);
             if (onAssignError) onAssignError(error);
         } finally {
-            setIsSubmittingSchedule(false);
             setIsApproving(false);
         }
     };
@@ -277,8 +237,8 @@ export const MessageDetailModal = ({
     // =============================================
     const handleOpenRemarksPopup = () => {
         const status = getDisplayValue(selectedMessage.data?.RequestStatus);
-        if (status !== "Approved") {
-            alert("Remarks can only be added when the request is Approved.");
+        if (status !== "Accepted" && status !== "Approved") {
+            alert("Remarks can only be added when the request is Accepted.");
             return;
         }
 
@@ -436,6 +396,7 @@ export const MessageDetailModal = ({
     // GET STATUS COLOR
     // =============================================
     const getStatusColor = (status) => {
+        if (status === "Accepted") return "text-green-600 dark:text-green-400";
         if (status === "Approved") return "text-green-600 dark:text-green-400";
         if (status === "Pending") return "text-yellow-600 dark:text-yellow-400";
         if (status === "Completed") return "text-blue-600 dark:text-blue-400";
@@ -447,6 +408,7 @@ export const MessageDetailModal = ({
     };
 
     const getStatusBg = (status) => {
+        if (status === "Accepted") return "bg-green-100 dark:bg-green-900/30";
         if (status === "Approved") return "bg-green-100 dark:bg-green-900/30";
         if (status === "Pending") return "bg-yellow-100 dark:bg-yellow-900/30";
         if (status === "Completed") return "bg-blue-100 dark:bg-blue-900/30";
@@ -463,7 +425,9 @@ export const MessageDetailModal = ({
     const isAssignedTechnician = selectedMessage.data?.typesNotification === "AssignedTechnician";
     const currentStatus = getDisplayValue(selectedMessage.data?.RequestStatus);
     const displayStatus = getDisplayStatus(currentStatus);
+    const isPending = currentStatus === "Pending";
     const isApproved = currentStatus === "Approved";
+    const isAccepted = currentStatus === "Accepted";
     const isInchargedConfirmed = currentStatus === "InchargedConfirmed";
     const isInchargeConfirmation = currentStatus === "InchargeConfirmation";
     const isFeedbackSubmitted = currentStatus === "FeedbackSubmitted";
@@ -481,13 +445,21 @@ export const MessageDetailModal = ({
     // =============================================
     // BUTTON VISIBILITY - HIDE ALL WHEN ISREASSIGN IS TRUE
     // =============================================
-    const showRemarksButton = !isReassign && isAssignedTechnician && isApproved;
-    const showApproveButton = !isReassign && isAssignedTechnician && !isApproved && !isInchargedConfirmed && !isCompleted;
+    const showRemarksButton = !isReassign && isAssignedTechnician && (isAccepted || isApproved);
 
-    // HIDE Assign Technician kapag Waiting For Incharge Feedback / Feedback Submitted
+    // ✅ "Accept" button — shows ONLY when status is Pending
+    const showApproveButton =
+        !isReassign &&
+        isPending &&
+        !isInchargedConfirmed &&
+        !isCompleted;
+
+    // ✅ "Assign Technician" — shows ONLY when status is Accepted (or Approved)
+    // HIDE kapag Waiting For Incharge Feedback / Feedback Submitted
     const showAssignButton =
         !isReassign &&
         !isAssignedTechnician &&
+        (isAccepted || isApproved) &&
         selectedMessage.data?.typesNotification === "MaintenanceRequest" &&
         getDisplayValue(selectedMessage.data?.RequestStatus) !== "Completed" &&
         !isInchargedConfirmed &&
@@ -554,12 +526,12 @@ export const MessageDetailModal = ({
                                 </div>
                                 <div className="flex-1">
                                     <p className="text-sm font-semibold text-green-800 dark:text-green-300">
-                                        {isFeedbackSubmitted ? "Feedback Submitted Successfully" : "Task Confirmed and Approved"}
+                                        {isFeedbackSubmitted ? "Feedback Submitted Successfully" : "Task Accepted Successfully"}
                                     </p>
                                     <p className="text-xs text-green-600 dark:text-green-400 mt-0.5">
                                         {isFeedbackSubmitted
                                             ? `Your feedback has been recorded. Thank you for your response.`
-                                            : `You have successfully confirmed and approved the maintenance task. ${remarks ? ` Remarks: "${remarks}"` : ''}`
+                                            : `You have successfully accepted the maintenance task. ${remarks ? ` Remarks: "${remarks}"` : ''}`
                                         }
                                     </p>
                                 </div>
@@ -897,7 +869,7 @@ export const MessageDetailModal = ({
                                                                 setSelectedTechnicianType(type);
                                                                 setSelectedTechnician(""); // Reset chosen technician when type changes
                                                                 if (technicianTypeError) setTechnicianTypeError("");
-                                                                
+
                                                                 if (type && fetchAllTechnicians) {
                                                                     try {
                                                                         // AUTO-FETCH technicians based on selected type
@@ -948,20 +920,24 @@ export const MessageDetailModal = ({
                                                             ) : isLoadingTechnicians ? (
                                                                 <option value="">Loading technicians...</option>
                                                             ) : technicians && technicians.length > 0 ? (
-                                                                technicians.map((tech) => {
-                                                                    const techId = tech._id || tech.id;
-                                                                    const fullName = getTechnicianName(tech);
-                                                                    return (
-                                                                        <option key={techId} value={techId}>
-                                                                            {fullName} {tech.role ? `(${tech.role})` : ''}
-                                                                        </option>
-                                                                    );
-                                                                })
+                                                                <>
+                                                                    {/* FIX: placeholder option para tugma ang nakikita sa screen at ang selectedTechnician state */}
+                                                                    <option value="">Select Technician...</option>
+                                                                    {technicians.map((tech) => {
+                                                                        const techId = tech._id || tech.id;
+                                                                        const fullName = getTechnicianName(tech);
+                                                                        return (
+                                                                            <option key={techId} value={techId}>
+                                                                                {fullName} {tech.role ? `(${tech.role})` : ''}
+                                                                            </option>
+                                                                        );
+                                                                    })}
+                                                                </>
                                                             ) : (
                                                                 <option value="" disabled>No technicians available for this type</option>
                                                             )}
                                                         </select>
-                                                        
+
                                                         {/* Loading indicator specifically for this dropdown */}
                                                         {isLoadingTechnicians && selectedTechnicianType && (
                                                             <p className="text-xs text-slate-400 flex items-center gap-1">
@@ -1037,10 +1013,10 @@ export const MessageDetailModal = ({
                                 </div>
                             )}
 
-                            {/* CONFIRMED BUTTON — now opens Calendar popup */}
+                            {/* ACCEPT BUTTON — direct send status: "Accepted", NO POPUP */}
                             {showApproveButton && (
                                 <button
-                                    onClick={handleOpenScheduleCalendar}
+                                    onClick={handleAccept}
                                     disabled={isApproving || approveSuccess}
                                     className={`px-6 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${approveSuccess
                                         ? 'bg-green-600 hover:bg-green-700 text-white'
@@ -1057,21 +1033,21 @@ export const MessageDetailModal = ({
                                     ) : approveSuccess ? (
                                         <>
                                             <Check size={16} />
-                                            Confirmed ✓
+                                            Accepted ✓
                                         </>
                                     ) : (
                                         <>
                                             <Shield size={16} />
-                                            Confirmed
+                                            Accept
                                         </>
                                     )}
                                 </button>
                             )}
 
-                            {!isReassign && isAssignedTechnician && isApproved && !showRemarksButton && (
+                            {!isReassign && isAssignedTechnician && (isAccepted || isApproved) && !showRemarksButton && (
                                 <span className="px-4 py-2 rounded-lg text-sm font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 flex items-center gap-2">
                                     <Check size={16} />
-                                    Already Confirmed ✓
+                                    Already Accepted ✓
                                 </span>
                             )}
 
@@ -1338,119 +1314,6 @@ export const MessageDetailModal = ({
                                     <>
                                         <Send size={16} />
                                         Submit Feedback
-                                    </>
-                                )}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* SET SCHEDULE CALENDAR POPUP */}
-            {showScheduleCalendar && (
-                <div
-                    className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[400] animate-in fade-in duration-200 p-4"
-                    onClick={(e) => {
-                        if (e.target === e.currentTarget && !isSubmittingSchedule) {
-                            setShowScheduleCalendar(false);
-                        }
-                    }}
-                >
-                    <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full animate-in slide-in-from-bottom-4 duration-300 border border-slate-200 dark:border-slate-700">
-                        {/* Header */}
-                        <div className="border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 rounded-full bg-blue-100 dark:bg-blue-900/30">
-                                    <Calendar size={20} className="text-blue-600 dark:text-blue-400" />
-                                </div>
-                                <div>
-                                    <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">
-                                        Set Schedule & Confirm
-                                    </h3>
-                                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                                        Choose the scheduled date and time before approving this request
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                onClick={() => !isSubmittingSchedule && setShowScheduleCalendar(false)}
-                                disabled={isSubmittingSchedule}
-                                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 disabled:opacity-50"
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-
-                        {/* Body */}
-                        <div className="px-6 py-5 space-y-4">
-                            <div className="bg-slate-50 dark:bg-slate-700/50 p-3 rounded-lg border border-slate-200 dark:border-slate-600">
-                                <p className="text-sm text-slate-600 dark:text-slate-300">
-                                    <span className="font-medium">Request:</span> {getDisplayValue(selectedMessage.data?.RequestRef) || getDisplayValue(selectedMessage.data?.RequestID) || "N/A"}
-                                </p>
-                                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-                                    <span className="font-medium">Equipment:</span> {getDisplayValue(selectedMessage.data?.EquipmentBrand)} {getDisplayValue(selectedMessage.data?.EquipmentSpecification)}
-                                </p>
-                            </div>
-
-                            <div>
-                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                                    Schedule Date & Time
-                                    <span className="text-red-500 text-xs">*Required</span>
-                                </label>
-                                <input
-                                    type="datetime-local"
-                                    value={scheduleValue}
-                                    onChange={(e) => {
-                                        setScheduleValue(e.target.value);
-                                        if (scheduleError) setScheduleError("");
-                                    }}
-                                    max="2026-12-31T23:59"
-                                    className="w-full mt-1 px-3 py-2.5 border-2 border-blue-300 dark:border-blue-600 rounded-lg bg-white dark:bg-slate-700 text-sm text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
-                                />
-                                {scheduleError && (
-                                    <div className="flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400 mt-1.5">
-                                        <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-                                        <span>{scheduleError}</span>
-                                    </div>
-                                )}
-                                <div className="flex justify-between mt-1">
-                                    <span className={`text-xs ${scheduleValue ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
-                                        {scheduleValue ? (
-                                            <><Check size={12} className="inline mr-1" /> Schedule selected</>
-                                        ) : (
-                                            <><AlertTriangle size={12} className="inline mr-1" /> Schedule required</>
-                                        )}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Footer */}
-                        <div className="border-t border-slate-200 dark:border-slate-700 px-6 py-4 flex justify-end gap-3">
-                            <button
-                                onClick={() => setShowScheduleCalendar(false)}
-                                disabled={isSubmittingSchedule}
-                                className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border border-slate-200 dark:border-slate-600 disabled:opacity-50"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={handleSubmitScheduleApproval}
-                                disabled={isSubmittingSchedule || !scheduleValue}
-                                className={`px-6 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${isSubmittingSchedule || !scheduleValue
-                                    ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
-                                    : 'bg-blue-600 hover:bg-blue-700 text-white shadow-md hover:shadow-lg'
-                                    }`}
-                            >
-                                {isSubmittingSchedule ? (
-                                    <>
-                                        <Loader2 size={16} className="animate-spin" />
-                                        Submitting...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Check size={16} />
-                                        Confirm & Approve
                                     </>
                                 )}
                             </button>

@@ -2323,6 +2323,8 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
     try {
       const { RequestId } = req.params;
 
+      console.log("req.body", req.body)
+
       const {
         technicianId,
         MessageId,
@@ -3430,6 +3432,193 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
       }
 
       // ==========================================
+      // CHECK IF THIS IS ACCEPTED FLOW  (NEW)
+      // Notify the requester that the request is
+      // already approved by Admin
+      // ==========================================
+      else if (status === "Accepted") {
+        const updateData = {
+          $set: {
+            Status: "Accepted",
+          },
+        };
+
+        if (
+          remarks &&
+          typeof remarks === "string" &&
+          remarks.trim() !== ""
+        ) {
+          updateData.$set.Remarks = remarks.trim();
+          updateData.$set.remarksread = false;
+        }
+
+        if (feedbackText) {
+          updateData.$set.feedback =
+            typeof feedback === "object" && feedback !== null
+              ? feedback
+              : {
+                type: feedbackType || "",
+                message: feedbackText,
+                submittedBy: feedbackSubmittedBy || "User",
+                submittedAt: new Date(),
+              };
+
+          updateData.$set.feedbackread = false;
+        }
+
+        // Optional lang ang schedule dito
+        applySetSchedule(updateData);
+
+        const updatedRequest = await requestmaintenance
+          .findByIdAndUpdate(RequestId, updateData, {
+            new: true,
+            runValidators: true,
+          })
+          .populate("Equipments")
+          .populate("Department")
+          .populate("Laboratory")
+          .populate("Technician");
+
+        const lookupData = await getRequestWithLookup(updatedRequest._id);
+
+        const history = await saveToHistory(lookupData, "Accepted");
+
+        emitSocketUpdate("Accepted", lookupData || updatedRequest);
+
+
+        // ---------- FIND THE REQUESTER ----------
+        // Same logic sa Approved: kunin ang Encharge mula sa Laboratory record
+        const rawLabId = request.Laboratory
+          ? request.Laboratory._id || request.Laboratory
+          : null;
+
+        let requesterId = null;
+
+        if (rawLabId) {
+          const laboratoryRecord = await Laboratory.findById(rawLabId);
+
+          if (laboratoryRecord && laboratoryRecord.Encharge) {
+            requesterId = laboratoryRecord.Encharge;
+          }
+        }
+
+        // Fallback: Encharge mula sa existing Message / request
+        if (!requesterId) {
+          requesterId = LaboratoryEnchargeId || inchargeId || null;
+        }
+
+        let requesterNotification = null;
+        let requesterNotificationError = null;
+
+        // Iwas duplicate (per recipient lang)
+        if (requesterId) {
+          const existingAcceptedMessage = await Message.findOne({
+            RequestID: request._id,
+            Encharge: requesterId,
+            message: /already approved by Admin/i,
+          });
+
+          if (existingAcceptedMessage) {
+            return res.status(200).json({
+              success: true,
+              message:
+                "Request is already accepted. Notification already exists.",
+              data: lookupData || updatedRequest,
+              history,
+              requesterNotification: existingAcceptedMessage,
+              requesterNotified: true,
+              duplicatePrevented: true,
+            });
+          }
+        }
+
+        if (requesterId) {
+          const requesterUser = await user
+            .findById(requesterId)
+            .catch(() => null);
+
+          const equipmentBrand = request.Equipments
+            ? request.Equipments.EquipmentBrand ||
+            request.Equipments.name ||
+            "N/A"
+            : "N/A";
+
+          const equipLabel =
+            equipmentBrand !== "N/A"
+              ? `${equipmentBrand} (${request.Ref || request._id})`
+              : `${request.Ref || request._id}`;
+
+          const acceptedDate = new Date().toLocaleString("en-US", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+          });
+
+          const departmentId = request.Department
+            ? request.Department._id || request.Department
+            : null;
+
+          const laboratoryId = request.Laboratory
+            ? request.Laboratory._id || request.Laboratory
+            : null;
+
+          const requesterMessage = `Your maintenance request ${equipLabel} is already approved by Admin. ${acceptedDate}.${remarks && typeof remarks === "string" && remarks.trim() !== "" ? ` Remarks: ${remarks.trim()}` : ""}`;
+
+          try {
+            // Parehong typesNotification/Status/To ng Approved (RequestApproved)
+            // para sigurado na valid sa Message schema enum
+            requesterNotification = await Message.create({
+              message: requesterMessage,
+              equipmentId: request.Equipments?._id || null,
+              typesNotification: "RequestApproved",
+              Status: "Approved",
+              Laboratory: laboratoryId ? [laboratoryId] : laboratoryData,
+              Department: departmentId || null,
+              To: "Incharge",
+              Encharge: requesterId,
+              role: requesterUser?.role || "Incharge",
+              RequestID: request._id,
+              read: false,
+              viewers: [
+                {
+                  user: requesterId,
+                  isRead: false,
+                },
+              ],
+              parentMessageId: MessageId || null,
+            });
+          } catch (msgErr) {
+            requesterNotificationError = msgErr.message;
+            console.error(
+              "❌ Accepted flow: Message.create failed:",
+              msgErr.message
+            );
+          }
+        } else {
+          console.warn(
+            "⚠️ Accepted flow: requester not found on request",
+            request._id
+          );
+        }
+
+        return res.status(200).json({
+          success: true,
+          message: requesterNotification
+            ? "Request accepted successfully. Requester has been notified."
+            : "Request accepted, but requester could not be found for notification.",
+          data: lookupData || updatedRequest,
+          history,
+          requesterNotification,
+          requesterNotified: !!requesterNotification,
+          requesterNotificationError,
+          duplicatePrevented: false,
+        });
+      }
+
+      // ==========================================
       // CHECK IF THIS IS INCHARGECONFIRMED FLOW
       // ==========================================
       else if (
@@ -3638,7 +3827,7 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
           );
         }
 
-        // ✅ NEW: NOTIFY ENCHARGE ABOUT REMARKS (Same viewers structure as Approved)
+        // ✅ NOTIFY ENCHARGE ABOUT REMARKS (Same viewers structure as Approved)
         let enchargeNotification = null;
         const targetInchargeId = inchargeId || (request.Laboratory ? (request.Laboratory.Encharge || request.Laboratory._id) : null);
 
@@ -3823,7 +4012,6 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
     }
   }
 );
-
 
 exports.TechnicianTask = AsyncErrorHandler(async (req, res) => {
   // ============================================================

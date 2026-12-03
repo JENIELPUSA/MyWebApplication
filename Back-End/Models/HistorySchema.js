@@ -8,21 +8,21 @@ const HistorySchema = new mongoose.Schema({
     lab: { type: String, trim: true },
     description: { type: String, required: true, trim: true },
     remarks: { type: String, trim: true },
-    status: { 
-        type: String, 
+    status: {
+        type: String,
         enum: [
-            'Pending', 
+            'Pending', "Accepted",
             'Approved',
-            'Assigned', 
-            'AssignedTechnician', 
-            'InchargeConfirmation', 
-            'InchargedConfirmed', 
-            'FeedbackSubmitted', 
-            'Completed', 
-            'Rejected', 
+            'Assigned',
+            'AssignedTechnician',
+            'InchargeConfirmation',
+            'InchargedConfirmed',
+            'FeedbackSubmitted',
+            'Completed',
+            'Rejected',
             'Cancelled'
-        ], 
-        default: 'Pending' 
+        ],
+        default: 'Pending'
     },
     technician: { type: String, trim: true },
     date: { type: Date, default: Date.now },
