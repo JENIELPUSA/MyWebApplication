@@ -110,8 +110,7 @@ export const CategoryProvider = ({ children }) => {
             const response = await axiosInstance.patch(
                 `${import.meta.env.VITE_REACT_APP_BACKEND_BASEURL}/api/v1/categorys/${categoryId}`,
                 {
-                    name: values.name,
-                    description: values.description,
+                    CategoryName: values.CategoryName,
                 },
                 {
                     withCredentials: true,

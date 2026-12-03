@@ -119,6 +119,8 @@ exports.displayCategory = AsyncErrorHandler(async (req, res, next) => {
 // ============================================
 exports.UpdateCategory = AsyncErrorHandler(async (req, res, next) => {
     try {
+
+        console.log("Req.Body", req.body)
         const updateCategory = await category.findByIdAndUpdate(
             req.params.id,
             req.body,
