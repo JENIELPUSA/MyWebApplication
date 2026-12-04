@@ -79,7 +79,7 @@ const CategoryTable = () => {
     }
   };
 
-  // ✅ DELETE HANDLER — kept for reference (unused kapag naka-comment ang button)
+  // ✅ DELETE HANDLER — existing logic, hindi binago
   const handleDeleteCategory = async (categoryId) => {
     const result = await deleteCategory(categoryId);
     if (result?.success === true) {
@@ -252,7 +252,7 @@ const CategoryTable = () => {
                           <FaEdit size={15} />
                         </button>
 
-                        {/* ❌ DELETE BUTTON — COMMENTED OUT
+                        {/* ✅ DELETE BUTTON — BINALIK (uncommented) */}
                         <button
                           onClick={() => handleDeleteCategory(cat._id)}
                           className="p-1.5 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"
@@ -260,7 +260,6 @@ const CategoryTable = () => {
                         >
                           <FaTrashAlt size={15} />
                         </button>
-                        */}
                       </div>
                     </td>
                   </tr>
