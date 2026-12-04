@@ -84,31 +84,45 @@ exports.createcategory = AsyncErrorHandler(async (req, res, next) => {
 // ============================================
 exports.displayCategory = AsyncErrorHandler(async (req, res, next) => {
     try {
-        //  STEP 1: Kunin ang total count (BEFORE pagination)
+        // STEP 1: Kunin ang total count (BEFORE pagination)
         const totalCount = await category.countDocuments();
 
-        //  STEP 2: Apply features (filter, sort, limit, paginate)
-        const features = new Apifeatures(category.find(), req.query)
+        // STEP 2: Apply features (filter, limit, paginate)
+        const features = new Apifeatures(
+            category.find(),
+            req.query
+        )
+            .filter()
+            .limitFields()
+            .paginate();
 
-        const displayCategories = await features.query;
+        // STEP 3: Force sorting (LATEST INPUT FIRST)
+        const displayCategories = await features.query
+            .sort({ createdAt: -1, _id: -1 });
 
-        //  STEP 3: Compute pagination info
-        const page = req.query.page * 1 || 1;
-        const limit = req.query.limit * 1 || 100;
+        // STEP 4: Compute pagination info
+        const page = Number(req.query.page) || 1;
+        const limit = Number(req.query.limit) || 100;
         const totalPages = Math.ceil(totalCount / limit);
 
+        // STEP 5: Send response
         res.status(200).json({
             status: 'success',
-            totalCategory: totalCount,        //  Total sa DB
-            results: displayCategories.length, //  Bilang sa current page
-            totalPages,                       //  Total pages
-            currentPage: page,                //  Current page
+            totalCategory: totalCount,
+            results: displayCategories.length,
+            totalPages,
+            currentPage: page,
             data: displayCategories
         });
+
     } catch (error) {
         console.error('❌ Error in displayCategory:', error);
+
         return next(
-            new CustomError(error.message || 'Failed to fetch categories.', 500)
+            new CustomError(
+                error.message || 'Failed to fetch categories.',
+                500
+            )
         );
     }
 });
