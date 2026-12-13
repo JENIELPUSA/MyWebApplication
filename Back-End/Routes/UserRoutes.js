@@ -13,6 +13,9 @@ router.route('/Technician')
 router.route('/DisplayAllTypesOfTechnician')
     .get(authController.protect, userController.DisplayAllTypesOfTechnician)
 
+router.route('/Incharge')
+    .get(authController.protect, userController.DisplayAllIncharge)
+
 router.route('/:id')
     .delete(authController.protect, userController.deleteUser)
     .patch(authController.protect, userController.Updateuser)

@@ -40,10 +40,15 @@ export const UserProvider = ({ children }) => {
   const [techniciansError, setTechniciansError] = useState(null);
   const [totalTechnicians, setTotalTechnicians] = useState(0);
 
-
   const [technicianTypes, setTechnicianTypes] = useState([]);
   const [technicianTypesLoading, setTechnicianTypesLoading] = useState(false);
   const [technicianTypesError, setTechnicianTypesError] = useState(null);
+
+  // ==================== INCHARGE STATE ====================
+  const [incharges, setIncharges] = useState([]);
+  const [inchargesLoading, setInchargesLoading] = useState(false);
+  const [inchargesError, setInchargesError] = useState(null);
+  const [totalIncharges, setTotalIncharges] = useState(0);
 
   // ============================================================
   // AUTO-CLEAR CUSTOM ERROR
@@ -61,7 +66,7 @@ export const UserProvider = ({ children }) => {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
-      setCurrentPage(1); // ✅ Reset sa page 1 kapag nag-search
+      setCurrentPage(1); // Reset sa page 1 kapag nag-search
     }, 400);
 
     return () => clearTimeout(timer);
@@ -108,13 +113,8 @@ export const UserProvider = ({ children }) => {
         );
 
         // Support both new (totalRecords) at old (totalUser) keys
-        const total =
-          response.data.totalRecords ??
-          response.data.totalUser ??
-          0;
-        const pages =
-          response.data.totalPages ??
-          Math.ceil(total / usersPerPage);
+        const total = response.data.totalRecords ?? response.data.totalUser ?? 0;
+        const pages = response.data.totalPages ?? Math.ceil(total / usersPerPage);
 
         const userData = response.data.data || [];
 
@@ -171,7 +171,6 @@ export const UserProvider = ({ children }) => {
     return list;
   }, [users, roleFilter, statusFilter, debouncedSearch]);
 
-
   // ============================================================
   // USER CRUD
   // ============================================================
@@ -201,7 +200,7 @@ export const UserProvider = ({ children }) => {
         setModalStatus("success");
         setShowModal(true);
 
-        await fetchUserData(new AbortController().signal);
+        await fetchUserData();
 
         return { success: true, data: res.data.user || res.data.data };
       } else {
@@ -228,7 +227,6 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-
   const UpdateUser = async (userId, values) => {
     try {
       const dataToSend = {
@@ -250,7 +248,7 @@ export const UserProvider = ({ children }) => {
       if (response.data && response.data.status === "success") {
         setModalStatus("success");
         setShowModal(true);
-        await fetchUserData(new AbortController().signal);
+        await fetchUserData();
         return { success: true, data: response.data.data };
       } else {
         setModalStatus("failed");
@@ -280,7 +278,7 @@ export const UserProvider = ({ children }) => {
       if (response.data && response.data.status === "success") {
         setModalStatus("success");
         setShowModal(true);
-        await fetchUserData(new AbortController().signal);
+        await fetchUserData();
         return { success: true, data: response.data.data };
       } else {
         setModalStatus("failed");
@@ -298,7 +296,9 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-
+  // ============================================================
+  // TECHNICIAN
+  // ============================================================
   const fetchAllTechnicians = async (queryParams = {}) => {
     if (!authToken) {
       setTechnicians([]);
@@ -350,7 +350,6 @@ export const UserProvider = ({ children }) => {
       setTechniciansLoading(false);
     }
   };
-
 
   const fetchTechniciansWithPagination = async (page = 1, limit = 6, filters = {}) => {
     return await fetchAllTechnicians({ page, limit, ...filters });
@@ -491,61 +490,126 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  const fetchdisplayAllTypesTechnician = useCallback(async (queryParams = {}) => {
-    if (!authToken) {
-      setTechnicianTypes([]);
-      setTechnicianTypesLoading(false);
-      return { success: false, data: [] };
-    }
-
-    setTechnicianTypesLoading(true);
-    setTechnicianTypesError(null);
-
-    try {
-      let url = `${import.meta.env.VITE_REACT_APP_BACKEND_BASEURL}/api/v1/users/DisplayAllTypesOfTechnician`;
-      const params = new URLSearchParams(queryParams);
-      if (params.toString()) url += `?${params.toString()}`;
-
-      const res = await axiosInstance.get(url, {
-        withCredentials: true,
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-
-      if (res.data.status === "success") {
-        const list = res.data.data || [];
-        setTechnicianTypes(list);
-        setTechnicianTypesError(null);
-
-        return {
-          success: true,
-          data: list,
-          totalTechnicians: res.data.totalTechnicians ?? res.data.count ?? list.length,
-          status: res.data.status,
-        };
-      } else {
+  const fetchdisplayAllTypesTechnician = useCallback(
+    async (queryParams = {}) => {
+      if (!authToken) {
         setTechnicianTypes([]);
-        const message = res.data.message || "No technician types found";
-        setTechnicianTypesError(message);
-
-        return {
-          success: false,
-          message,
-          status: res.data.status,
-        };
+        setTechnicianTypesLoading(false);
+        return { success: false, data: [] };
       }
-    } catch (error) {
-      const errorMessage =
-        error.response?.data?.message || "Failed to fetch technician types";
-      setTechnicianTypesError(errorMessage);
-      setTechnicianTypes([]);
 
-      return { success: false, message: errorMessage, error };
-    } finally {
-      setTechnicianTypesLoading(false);
-    }
-  }, [authToken]);
+      setTechnicianTypesLoading(true);
+      setTechnicianTypesError(null);
 
+      try {
+        let url = `${import.meta.env.VITE_REACT_APP_BACKEND_BASEURL}/api/v1/users/DisplayAllTypesOfTechnician`;
+        const params = new URLSearchParams(queryParams);
+        if (params.toString()) url += `?${params.toString()}`;
 
+        const res = await axiosInstance.get(url, {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+
+        if (res.data.status === "success") {
+          const list = res.data.data || [];
+          setTechnicianTypes(list);
+          setTechnicianTypesError(null);
+
+          return {
+            success: true,
+            data: list,
+            totalTechnicians: res.data.totalTechnicians ?? res.data.count ?? list.length,
+            status: res.data.status,
+          };
+        } else {
+          setTechnicianTypes([]);
+          const message = res.data.message || "No technician types found";
+          setTechnicianTypesError(message);
+
+          return {
+            success: false,
+            message,
+            status: res.data.status,
+          };
+        }
+      } catch (error) {
+        const errorMessage =
+          error.response?.data?.message || "Failed to fetch technician types";
+        setTechnicianTypesError(errorMessage);
+        setTechnicianTypes([]);
+
+        return { success: false, message: errorMessage, error };
+      } finally {
+        setTechnicianTypesLoading(false);
+      }
+    },
+    [authToken]
+  );
+
+  // ============================================================
+  // INCHARGE
+  // ============================================================
+  const fetchAllIncharge = useCallback(
+    async (queryParams = {}) => {
+      if (!authToken) {
+        setIncharges([]);
+        setTotalIncharges(0);
+        setInchargesLoading(false);
+        return { success: false, message: "No authentication token" };
+      }
+
+      setInchargesLoading(true);
+      setInchargesError(null);
+
+      try {
+        let url = `${import.meta.env.VITE_REACT_APP_BACKEND_BASEURL}/api/v1/users/Incharge`;
+        const params = new URLSearchParams(queryParams);
+        if (params.toString()) url += `?${params.toString()}`;
+
+        const res = await axiosInstance.get(url, {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+
+        if (res.data.status === "success") {
+          const total = res.data.totalRecords ?? res.data.totalUser ?? 0;
+
+          setIncharges(res.data.data || []);
+          setTotalIncharges(total);
+          setInchargesError(null);
+
+          return {
+            success: true,
+            data: res.data.data,
+            totalRecords: total,
+            status: res.data.status,
+          };
+        } else {
+          const message = res.data.message || "No Incharge found";
+          setIncharges([]);
+          setTotalIncharges(0);
+          setInchargesError(message);
+
+          return { success: false, message, status: res.data.status };
+        }
+      } catch (error) {
+        console.error("Error fetching Incharge:", error);
+
+        const errorMessage =
+          error.response?.data?.message || "Failed to fetch Incharge";
+
+        setInchargesError(errorMessage);
+        setIncharges([]);
+        setTotalIncharges(0);
+
+        return { success: false, message: errorMessage, error };
+      } finally {
+        setInchargesLoading(false);
+      }
+    },
+    [authToken]
+  );
 
   // ============================================================
   // AUTO-FETCH WITH ABORT CONTROLLER
@@ -556,10 +620,10 @@ export const UserProvider = ({ children }) => {
     const controller = new AbortController();
     fetchUserData(controller.signal);
     fetchdisplayAllTypesTechnician();
+    fetchAllIncharge();
 
     return () => controller.abort();
-  }, [authToken, fetchUserData, fetchdisplayAllTypesTechnician]);
-
+  }, [authToken, fetchUserData, fetchdisplayAllTypesTechnician, fetchAllIncharge]);
 
   // ============================================================
   // PROVIDER
@@ -595,11 +659,15 @@ export const UserProvider = ({ children }) => {
         setSortBy,
         sortOrder,
         setSortOrder,
+
+        // User actions
         setUsers,
         fetchUserData,
         AddUser,
         UpdateUser,
         DeleteUser,
+
+        // Technician
         technicians,
         techniciansLoading,
         techniciansError,
@@ -609,7 +677,19 @@ export const UserProvider = ({ children }) => {
         getTechnicianById,
         AddTechnician,
         UpdateTechnician,
-        DeleteTechnician, technicianTypes, technicianTypesLoading, technicianTypesError,
+        DeleteTechnician,
+        technicianTypes,
+        technicianTypesLoading,
+        technicianTypesError,
+
+        // Incharge
+        incharges,
+        inchargesLoading,
+        inchargesError,
+        totalIncharges,
+        fetchAllIncharge,
+
+        // Errors
         customError,
         setCustomError,
       }}

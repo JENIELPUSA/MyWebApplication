@@ -245,6 +245,7 @@ exports.DisplayRequest = AsyncErrorHandler(async (req, res) => {
   const role = req.user.role;
   const userId = req.user._id;
 
+
   // ==========================================
   // BUILD BASE QUERY
   // ==========================================
@@ -432,6 +433,13 @@ exports.DisplayRequest = AsyncErrorHandler(async (req, res) => {
         feedback: 1,
         feedbackread: 1,
 
+        FeedbackRating: {
+          $ifNull: ["$feedback.rating", null],
+        },
+        FeedbackType: {
+          $ifNull: ["$feedback.type", ""],
+        },
+
         Description: 1,
         Remarks: 1,
         remarksread: 1,
@@ -511,6 +519,9 @@ exports.DisplayRequest = AsyncErrorHandler(async (req, res) => {
       },
     },
   ]);
+
+  console.log("request",request)
+
 
   // ==========================================
   // RESPONSE
@@ -630,6 +641,7 @@ exports.DeleteRequest = AsyncErrorHandler(async (req, res) => {
 
 exports.getRequest = AsyncErrorHandler(async (req, res, next) => {
   const filteredrequest = await requestmaintenance.findById(req.params.id);
+
 
   if (!filteredrequest) {
     const error = new CustomError("Request with the ID is not found", 404);
@@ -2317,13 +2329,10 @@ exports.DisplayUnscheduledRepair = AsyncErrorHandler(async (req, res, next) => {
   doc.end();
 });
 
-
 exports.updateDataAssignTechnician = AsyncErrorHandler(
   async (req, res, next) => {
     try {
       const { RequestId } = req.params;
-
-      console.log("req.body", req.body)
 
       const {
         technicianId,
@@ -2336,8 +2345,6 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         SetSchedule,
         levelprioritized,
       } = req.body;
-
-      console.log("action", action);
 
       if (!RequestId) {
         return next(new CustomError("RequestId is required in URL", 400));
@@ -2459,30 +2466,29 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
       };
 
       // ==========================================
-      // GET EXISTING MESSAGE TO GET LABORATORY
-      // AND ENCHARGE
+      // GET LABORATORY DATA AND ENCHARGE
+      // ------------------------------------------
+      // FIX: Ang in-charge ay laging galing sa
+      // Laboratory.Encharge (source of truth).
+      // Hindi na kinukuha sa existing Message dahil
+      // ang Message.Encharge ay puwedeng technician
+      // o admin (recipient), hindi ang in-charge.
       // ==========================================
       let existingMessage = null;
-      let inchargeId = null;
       let laboratoryData = [];
 
-      if (RequestId) {
-        existingMessage = await Message.findOne({
-          RequestID: RequestId,
-        });
+      const inchargeId = request.Laboratory?.Encharge || null;
 
-        if (existingMessage) {
-          if (
-            existingMessage.Laboratory &&
-            existingMessage.Laboratory.length > 0
-          ) {
-            laboratoryData = existingMessage.Laboratory;
-          }
+      existingMessage = await Message.findOne({
+        RequestID: RequestId,
+      });
 
-          if (existingMessage.Encharge) {
-            inchargeId = existingMessage.Encharge;
-          }
-        }
+      if (
+        existingMessage &&
+        existingMessage.Laboratory &&
+        existingMessage.Laboratory.length > 0
+      ) {
+        laboratoryData = existingMessage.Laboratory;
       }
 
       if (laboratoryData.length === 0 && request.Laboratory) {
@@ -2491,13 +2497,35 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         ];
       }
 
-      if (!inchargeId && request.Encharge) {
-        inchargeId = request.Encharge;
-      }
-
       const feedbackText = getFeedbackText(feedback);
       const feedbackType = getFeedbackType(feedback);
       const feedbackSubmittedBy = getFeedbackSubmittedBy(feedback);
+
+      // ==========================================
+      // FEEDBACK RATING (1 - 5)
+      // ==========================================
+      const feedbackRating =
+        feedback &&
+          typeof feedback === "object" &&
+          feedback.rating !== undefined &&
+          feedback.rating !== null &&
+          feedback.rating !== ""
+          ? Number(feedback.rating)
+          : null;
+
+      if (
+        feedbackRating !== null &&
+        (!Number.isInteger(feedbackRating) ||
+          feedbackRating < 1 ||
+          feedbackRating > 5)
+      ) {
+        return next(
+          new CustomError(
+            "Invalid rating. Rating must be a whole number from 1 to 5.",
+            400
+          )
+        );
+      }
 
       // ==========================================
       // HELPER FUNCTION FOR LOOKUP
@@ -3004,15 +3032,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         }
 
         if (feedbackText) {
-          updateData.$set.feedback =
-            typeof feedback === "object" && feedback !== null
-              ? feedback
-              : {
-                type: feedbackType || "",
-                message: feedbackText,
-                submittedBy: feedbackSubmittedBy || "User",
-                submittedAt: new Date(),
-              };
+          updateData.$set.feedback = {
+            type: feedbackType || "",
+            rating: feedbackRating,
+            message: feedbackText,
+            submittedBy: feedbackSubmittedBy || "User",
+            submittedAt: new Date(),
+          };
 
           updateData.$set.feedbackread = false;
         }
@@ -3106,51 +3132,55 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
               ? `${equipmentBrand} (${request.Ref || request._id})`
               : `${request.Ref || request._id}`;
 
-          const completionMessage = `Task ${equipLabel} completed by ${technicianName}. ${completedDate}.${remarks && typeof remarks === "string" ? ` Remarks: ${remarks.trim()}` : ""}${feedbackText ? ` Feedback: ${feedbackText}` : ""}`;
+          const completionMessage = `Task ${equipLabel} completed by ${technicianName}. ${completedDate}.${remarks && typeof remarks === "string" ? ` Remarks: ${remarks.trim()}` : ""}${feedbackText ? ` Feedback: ${feedbackText}` : ""}${feedbackRating ? ` Rating: ${feedbackRating}/5.` : ""}`;
 
           let feedbackToStore = null;
 
           if (feedbackText) {
-            feedbackToStore =
-              typeof feedback === "object" && feedback !== null
-                ? feedback
-                : {
-                  type: feedbackType || "",
-                  message: feedbackText,
-                  submittedBy: feedbackSubmittedBy || "User",
-                  submittedAt: new Date(),
-                };
+            feedbackToStore = {
+              type: feedbackType || "",
+              rating: feedbackRating,
+              message: feedbackText,
+              submittedBy: feedbackSubmittedBy || "User",
+              submittedAt: new Date(),
+            };
           }
 
-          for (const adminUser of adminUsers) {
-            const notif = await Message.create({
-              message: completionMessage,
-              equipmentId: request.Equipments?._id || null,
-              typesNotification: "TaskCompleted",
-              Status: "Completed",
-              Laboratory: laboratoryId
-                ? [laboratoryId]
-                : laboratoryData,
-              Department: departmentId || null,
-              To: "Admin",
-              Encharge: adminUser._id,
-              role: adminUser.role || "Admin",
-              RequestID: request._id,
-              read: false,
-              viewers: [
-                {
-                  user: adminUser._id,
-                  isRead: false,
-                },
-              ],
-              feedback: feedbackToStore,
-              feedbackType: feedbackType,
-              feedbackSubmittedBy: feedbackSubmittedBy,
-              parentMessageId: MessageId || null,
-            });
+          // ------------------------------------------
+          // FIX: Hindi na papalitan ng admin ang
+          // Encharge. Nananatili ang in-charge ng
+          // laboratory; ang mga admin ay viewers lang
+          // (parehong pattern sa Approved flow).
+          // ------------------------------------------
+          const labInchargeId = inchargeId || null;
 
-            adminNotifications.push(notif);
-          }
+          const viewers = adminUsers.map((adminUser) => ({
+            user: adminUser._id,
+            isRead: false,
+          }));
+
+          const notif = await Message.create({
+            message: completionMessage,
+            equipmentId: request.Equipments?._id || null,
+            typesNotification: "TaskCompleted",
+            Status: "Completed",
+            Laboratory: laboratoryId
+              ? [laboratoryId]
+              : laboratoryData,
+            Department: departmentId || null,
+            To: "Admin",
+            Encharge: labInchargeId,
+            role: "Admin",
+            RequestID: request._id,
+            read: false,
+            viewers,
+            feedback: feedbackToStore,
+            feedbackType: feedbackType,
+            feedbackSubmittedBy: feedbackSubmittedBy,
+            parentMessageId: MessageId || null,
+          });
+
+          adminNotifications.push(notif);
         }
 
         return res.status(200).json({
@@ -3199,15 +3229,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         }
 
         if (feedbackText) {
-          updateData.$set.feedback =
-            typeof feedback === "object" && feedback !== null
-              ? feedback
-              : {
-                type: feedbackType || "",
-                message: feedbackText,
-                submittedBy: feedbackSubmittedBy || "User",
-                submittedAt: new Date(),
-              };
+          updateData.$set.feedback = {
+            type: feedbackType || "",
+            rating: feedbackRating,
+            message: feedbackText,
+            submittedBy: feedbackSubmittedBy || "User",
+            submittedAt: new Date(),
+          };
 
           updateData.$set.feedbackread = false;
         }
@@ -3335,15 +3363,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
           let feedbackToStore = null;
 
           if (feedbackText) {
-            feedbackToStore =
-              typeof feedback === "object" && feedback !== null
-                ? feedback
-                : {
-                  type: feedbackType || "",
-                  message: feedbackText,
-                  submittedBy: feedbackSubmittedBy || "User",
-                  submittedAt: new Date(),
-                };
+            feedbackToStore = {
+              type: feedbackType || "",
+              rating: feedbackRating,
+              message: feedbackText,
+              submittedBy: feedbackSubmittedBy || "User",
+              submittedAt: new Date(),
+            };
           }
 
           // CREATE NOTIFICATION FOR ADMINS
@@ -3365,8 +3391,10 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
                 : laboratoryData,
               Department: departmentId || null,
               To: "Admin",
-              Encharge: adminUsers[0]._id,
-              role: adminUsers[0].role || "Admin",
+              // FIX: hindi admin ang Encharge; nananatili ang in-charge
+              // ng laboratory. Ang mga admin ay viewers lang.
+              Encharge: enchargeUserId || inchargeId || null,
+              role: "Admin",
               RequestID: request._id,
               read: false,
               viewers: viewers,
@@ -3383,7 +3411,6 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
               enchargeUserId
             );
 
-            // ✅ UPDATED: Added remarks to the encharge message if it exists
             const enchargeMessage = `Good news! The maintenance request for ${equipLabel} has been APPROVED. Technician ${technicianName} is scheduled to work on it at: ${scheduleDate}.${remarks && typeof remarks === "string" && remarks.trim() !== "" ? ` Remarks: ${remarks.trim()}` : ""}`;
 
             enchargeNotification = await Message.create({
@@ -3432,7 +3459,7 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
       }
 
       // ==========================================
-      // CHECK IF THIS IS ACCEPTED FLOW  (NEW)
+      // CHECK IF THIS IS ACCEPTED FLOW
       // Notify the requester that the request is
       // already approved by Admin
       // ==========================================
@@ -3453,15 +3480,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         }
 
         if (feedbackText) {
-          updateData.$set.feedback =
-            typeof feedback === "object" && feedback !== null
-              ? feedback
-              : {
-                type: feedbackType || "",
-                message: feedbackText,
-                submittedBy: feedbackSubmittedBy || "User",
-                submittedAt: new Date(),
-              };
+          updateData.$set.feedback = {
+            type: feedbackType || "",
+            rating: feedbackRating,
+            message: feedbackText,
+            submittedBy: feedbackSubmittedBy || "User",
+            submittedAt: new Date(),
+          };
 
           updateData.$set.feedbackread = false;
         }
@@ -3485,7 +3510,6 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
 
         emitSocketUpdate("Accepted", lookupData || updatedRequest);
 
-
         // ---------- FIND THE REQUESTER ----------
         // Same logic sa Approved: kunin ang Encharge mula sa Laboratory record
         const rawLabId = request.Laboratory
@@ -3502,7 +3526,7 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
           }
         }
 
-        // Fallback: Encharge mula sa existing Message / request
+        // Fallback
         if (!requesterId) {
           requesterId = LaboratoryEnchargeId || inchargeId || null;
         }
@@ -3627,6 +3651,17 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         typeof remarks === "string" &&
         remarks.trim() !== ""
       ) {
+        // Dapat nag-confirm muna ang technician (Approved + SetSchedule)
+        // bago makapag-add ng remarks
+        if (request.Status !== "Approved") {
+          return next(
+            new CustomError(
+              "Please confirm the task and set a schedule first before adding remarks.",
+              400
+            )
+          );
+        }
+
         const updateData = {
           $set: {
             Status: "InchargedConfirmed",
@@ -3636,15 +3671,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
         };
 
         if (feedbackText) {
-          updateData.$set.feedback =
-            typeof feedback === "object" && feedback !== null
-              ? feedback
-              : {
-                type: feedbackType || "",
-                message: feedbackText,
-                submittedBy: feedbackSubmittedBy || "User",
-                submittedAt: new Date(),
-              };
+          updateData.$set.feedback = {
+            type: feedbackType || "",
+            rating: feedbackRating,
+            message: feedbackText,
+            submittedBy: feedbackSubmittedBy || "User",
+            submittedAt: new Date(),
+          };
 
           updateData.$set.feedbackread = false;
         }
@@ -3684,15 +3717,13 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
           };
 
           if (feedbackText) {
-            messageUpdateData.$set.feedback =
-              typeof feedback === "object" && feedback !== null
-                ? feedback
-                : {
-                  type: feedbackType || "",
-                  message: feedbackText,
-                  submittedBy: feedbackSubmittedBy || "User",
-                  submittedAt: new Date(),
-                };
+            messageUpdateData.$set.feedback = {
+              type: feedbackType || "",
+              rating: feedbackRating,
+              message: feedbackText,
+              submittedBy: feedbackSubmittedBy || "User",
+              submittedAt: new Date(),
+            };
           }
 
           updatedMessage = await Message.findByIdAndUpdate(
@@ -3827,9 +3858,11 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
           );
         }
 
-        // ✅ NOTIFY ENCHARGE ABOUT REMARKS (Same viewers structure as Approved)
+        // NOTIFY ENCHARGE ABOUT REMARKS
+        // FIX: tinanggal ang fallback na request.Laboratory._id
+        // (ID iyon ng laboratory, hindi ng user)
         let enchargeNotification = null;
-        const targetInchargeId = inchargeId || (request.Laboratory ? (request.Laboratory.Encharge || request.Laboratory._id) : null);
+        const targetInchargeId = inchargeId || null;
 
         if (targetInchargeId) {
           const inchargeUser = await user.findById(targetInchargeId).catch(() => null);
@@ -4012,7 +4045,6 @@ exports.updateDataAssignTechnician = AsyncErrorHandler(
     }
   }
 );
-
 exports.TechnicianTask = AsyncErrorHandler(async (req, res) => {
   // ============================================================
   // 1. BUILD QUERY WITH FILTERS

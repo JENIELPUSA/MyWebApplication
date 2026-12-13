@@ -1,10 +1,11 @@
-import React, { useState, useRef, useCallback, useEffect, useContext } from "react";
+import React, { useState, useRef, useCallback, useEffect, useContext, useMemo } from "react";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import bispulogo from "../../assets/bipsulogo.png";
 import { DepartmentDisplayContext } from "../../contexts/DepartmentContext/DepartmentContext";
 import { LaboratoryContext } from "../../contexts/LaboratoryContext/LaboratoryContext";
 import { AddAssignContext } from "../../contexts/AssignContext/AddAssignContext";
+import { UserDataContext } from "../../contexts/UserContext/UserContext";
 
 import {
     FileText,
@@ -59,6 +60,114 @@ function Toast({ toast, onClose }) {
             >
                 <X className="w-4 h-4" />
             </button>
+        </div>
+    );
+}
+
+// ============================================================
+//  PREPARED BY COMBOBOX (autocomplete from incharges)
+// ============================================================
+const getFullName = (u) =>
+    [u?.FirstName, u?.Middle, u?.LastName]
+        .map((s) => (s || "").trim())
+        .filter(Boolean)
+        .join(" ");
+
+function PreparedByCombobox({ value, onChange, options = [], loading = false }) {
+    const [open, setOpen] = useState(false);
+    const wrapperRef = useRef(null);
+
+    // Close kapag nag-click sa labas
+    useEffect(() => {
+        const handleClickOutside = (e) => {
+            if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, []);
+
+    const filtered = useMemo(() => {
+        const q = (value || "").trim().toLowerCase();
+        const list = (options || []).map((u) => ({
+            id: u._id,
+            name: getFullName(u),
+            username: u.username,
+        }));
+        if (!q) return list;
+        return list.filter(
+            (u) =>
+                u.name.toLowerCase().includes(q) ||
+                (u.username || "").toLowerCase().includes(q)
+        );
+    }, [options, value]);
+
+    const handleSelect = (name) => {
+        onChange(name);
+        setOpen(false);
+    };
+
+    return (
+        <div ref={wrapperRef} className="relative">
+            <input
+                type="text"
+                value={value}
+                onChange={(e) => {
+                    onChange(e.target.value);
+                    setOpen(true);
+                }}
+                onFocus={() => setOpen(true)}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape") setOpen(false);
+                    if (e.key === "Enter" && open && filtered.length > 0) {
+                        e.preventDefault();
+                        handleSelect(filtered[0].name);
+                    }
+                }}
+                autoComplete="off"
+                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm
+                    focus:ring-2 focus:ring-blue-500 outline-none"
+                placeholder="Type to search incharge..."
+            />
+
+            {open && (
+                <div
+                    className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200
+                        rounded-xl shadow-lg max-h-48 overflow-y-auto"
+                >
+                    {loading ? (
+                        <div className="px-4 py-3 text-xs text-gray-500 flex items-center gap-2">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            Loading incharges...
+                        </div>
+                    ) : filtered.length === 0 ? (
+                        <div className="px-4 py-3 text-xs text-gray-500">
+                            No incharge found. You can keep your typed name.
+                        </div>
+                    ) : (
+                        filtered.map((u) => (
+                            <button
+                                type="button"
+                                key={u.id}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => handleSelect(u.name)}
+                                className="w-full text-left px-4 py-2 hover:bg-blue-50 transition-colors
+                                    border-b border-gray-100 last:border-b-0"
+                            >
+                                <div className="text-sm font-medium text-gray-800">
+                                    {u.name}
+                                </div>
+                                {u.username && (
+                                    <div className="text-[11px] text-gray-500">
+                                        {u.username}
+                                    </div>
+                                )}
+                            </button>
+                        ))
+                    )}
+                </div>
+            )}
         </div>
     );
 }
@@ -276,20 +385,18 @@ function EquipmentReportPdfPage({
         >
             <header className="border border-black shrink-0">
                 <div
-                    className={`grid grid-cols-12 ${
-                        isLandscape ? "min-h-[90px]" : "min-h-[110px]"
-                    }`}
+                    className={`grid grid-cols-12 ${isLandscape ? "min-h-[90px]" : "min-h-[110px]"
+                        }`}
                 >
                     <div className="col-span-3 border-r border-black flex flex-col items-center justify-center text-center px-2 py-2">
                         <img
                             src={bispulogo}
                             alt="BiPSU Logo"
                             crossOrigin="anonymous"
-                            className={`${
-                                isLandscape
-                                    ? "w-[70px] h-[70px]"
-                                    : "w-[85px] h-[85px]"
-                            } object-contain mb-1`}
+                            className={`${isLandscape
+                                ? "w-[70px] h-[70px]"
+                                : "w-[85px] h-[85px]"
+                                } object-contain mb-1`}
                         />
                     </div>
 
@@ -418,12 +525,11 @@ function EquipmentReportPdfPage({
                             {columns.map((col) => (
                                 <td
                                     key={col.key}
-                                    className={`border border-black px-0.5 py-0.5 break-words ${
-                                        col.key === "code" ||
+                                    className={`border border-black px-0.5 py-0.5 break-words ${col.key === "code" ||
                                         col.key === "SerialNumber"
-                                            ? "font-mono"
-                                            : ""
-                                    }`}
+                                        ? "font-mono"
+                                        : ""
+                                        }`}
                                 >
                                     {col.render(e, idx, pageNumber, labName)}
                                 </td>
@@ -486,6 +592,7 @@ export default function EquipmentReportModal({
 }) {
     const { departmentDropdown, dropdownLoading } =
         useContext(DepartmentDisplayContext);
+    const { incharges, inchargesLoading } = useContext(UserDataContext);
 
     const {
         GetLaboratoryByDepartment,
@@ -525,7 +632,7 @@ export default function EquipmentReportModal({
     const [fetchedEquipment, setFetchedEquipment] = useState([]);
     const [fetchingEquipment, setFetchingEquipment] = useState(false);
 
-    // 🆕 Toast state
+    // Toast state
     const [toast, setToast] = useState(null);
 
     const showToast = (type, title, message) => {
@@ -568,7 +675,7 @@ export default function EquipmentReportModal({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [reportForm.department]);
 
-    // 🆕 AUTO-FETCH EQUIPMENT — with dateFrom/dateTo (server-side)
+    // AUTO-FETCH EQUIPMENT — with dateFrom/dateTo (server-side)
     useEffect(() => {
         if (!isOpen) return;
 
@@ -737,8 +844,6 @@ export default function EquipmentReportModal({
             );
         }
 
-        // ⚠️ Brand filter — REMOVED ❌
-
         // Date filters — fallback only
         if (reportForm.dateFrom && fetchedEquipment.length === 0) {
             const from = new Date(reportForm.dateFrom);
@@ -902,7 +1007,6 @@ export default function EquipmentReportModal({
             setPreviewBlobUrl(url);
             setShowPDFPreview(true);
 
-            // 🆕 Success toast
             showToast(
                 "success",
                 "PDF Generated",
@@ -945,7 +1049,6 @@ export default function EquipmentReportModal({
         link.click();
         document.body.removeChild(link);
 
-        // 🆕 Success toast
         showToast("success", "Downloaded", "PDF file has been downloaded successfully.");
     }, [previewBlobUrl, reportForm.title, orientation]);
 
@@ -1020,7 +1123,7 @@ export default function EquipmentReportModal({
     // ==========================================
     return (
         <>
-            {/* 🆕 TOAST */}
+            {/* TOAST */}
             <Toast toast={toast} onClose={() => setToast(null)} />
 
             {/* HIDDEN PDF RENDER CONTAINER */}
@@ -1061,9 +1164,8 @@ export default function EquipmentReportModal({
             {/* MODAL */}
             <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[999] flex items-center justify-center p-4">
                 <div
-                    className={`bg-white rounded-2xl shadow-2xl w-full ${
-                        showPDFPreview ? "max-w-6xl" : "max-w-2xl"
-                    } max-h-[95vh] overflow-hidden flex flex-col`}
+                    className={`bg-white rounded-2xl shadow-2xl w-full ${showPDFPreview ? "max-w-6xl" : "max-w-2xl"
+                        } max-h-[95vh] overflow-hidden flex flex-col`}
                 >
                     {/* HEADER */}
                     <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-4 rounded-t-2xl flex justify-between items-center flex-shrink-0">
@@ -1096,39 +1198,35 @@ export default function EquipmentReportModal({
                             <div className="p-6 space-y-5 overflow-y-auto flex-1">
                                 {/* Orientation Banner */}
                                 <div
-                                    className={`flex items-center gap-3 p-3 rounded-xl border-2 ${
-                                        isLandscape
-                                            ? "bg-amber-50 border-amber-200"
-                                            : "bg-blue-50 border-blue-200"
-                                    }`}
+                                    className={`flex items-center gap-3 p-3 rounded-xl border-2 ${isLandscape
+                                        ? "bg-amber-50 border-amber-200"
+                                        : "bg-blue-50 border-blue-200"
+                                        }`}
                                 >
                                     <div
-                                        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                                            isLandscape
-                                                ? "bg-amber-100 text-amber-700"
-                                                : "bg-blue-100 text-blue-700"
-                                        }`}
+                                        className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${isLandscape
+                                            ? "bg-amber-100 text-amber-700"
+                                            : "bg-blue-100 text-blue-700"
+                                            }`}
                                     >
                                         <FileText className="w-5 h-5" />
                                     </div>
                                     <div className="flex-1">
                                         <div
-                                            className={`text-sm font-bold ${
-                                                isLandscape
-                                                    ? "text-amber-900"
-                                                    : "text-blue-900"
-                                            }`}
+                                            className={`text-sm font-bold ${isLandscape
+                                                ? "text-amber-900"
+                                                : "text-blue-900"
+                                                }`}
                                         >
                                             {isLandscape
                                                 ? "Landscape Orientation"
                                                 : "Portrait Orientation"}
                                         </div>
                                         <div
-                                            className={`text-xs ${
-                                                isLandscape
-                                                    ? "text-amber-700"
-                                                    : "text-blue-700"
-                                            }`}
+                                            className={`text-xs ${isLandscape
+                                                ? "text-amber-700"
+                                                : "text-blue-700"
+                                                }`}
                                         >
                                             {columnCount} column
                                             {columnCount !== 1 ? "s" : ""}{" "}
@@ -1139,11 +1237,10 @@ export default function EquipmentReportModal({
                                         </div>
                                     </div>
                                     <span
-                                        className={`text-[10px] font-bold px-2 py-1 rounded-full ${
-                                            isLandscape
-                                                ? "bg-amber-200 text-amber-900"
-                                                : "bg-blue-200 text-blue-900"
-                                        }`}
+                                        className={`text-[10px] font-bold px-2 py-1 rounded-full ${isLandscape
+                                            ? "bg-amber-200 text-amber-900"
+                                            : "bg-blue-200 text-blue-900"
+                                            }`}
                                     >
                                         {isLandscape ? "LANDSCAPE" : "PORTRAIT"}
                                     </span>
@@ -1167,22 +1264,22 @@ export default function EquipmentReportModal({
                                                 ? "s"
                                                 : ""}{" "}
                                             {reportForm.department ||
-                                            reportForm.laboratory ||
-                                            reportForm.dateFrom ||
-                                            reportForm.dateTo
+                                                reportForm.laboratory ||
+                                                reportForm.dateFrom ||
+                                                reportForm.dateTo
                                                 ? "(filtered)"
                                                 : "available"}
                                             {(reportForm.dateFrom ||
                                                 reportForm.dateTo) && (
-                                                <span className="block mt-0.5 text-[10px] text-blue-600">
-                                                    📅{" "}
-                                                    {reportForm.dateFrom ||
-                                                        "any"}
-                                                    {" → "}
-                                                    {reportForm.dateTo ||
-                                                        "any"}
-                                                </span>
-                                            )}
+                                                    <span className="block mt-0.5 text-[10px] text-blue-600">
+                                                        📅{" "}
+                                                        {reportForm.dateFrom ||
+                                                            "any"}
+                                                        {" → "}
+                                                        {reportForm.dateTo ||
+                                                            "any"}
+                                                    </span>
+                                                )}
                                         </>
                                     )}
                                 </div>
@@ -1314,7 +1411,7 @@ export default function EquipmentReportModal({
                                     </div>
                                 </div>
 
-                                {/* Status — Brand removed */}
+                                {/* Status */}
                                 <div>
                                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                                         Status
@@ -1464,22 +1561,18 @@ export default function EquipmentReportModal({
                                     </div>
                                 </div>
 
+                                {/* Prepared By — autocomplete from incharges */}
                                 <div>
                                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                                         Prepared By
                                     </label>
-                                    <input
-                                        type="text"
+                                    <PreparedByCombobox
                                         value={reportForm.preparedBy}
-                                        onChange={(e) =>
-                                            handleReportChange(
-                                                "preparedBy",
-                                                e.target.value
-                                            )
+                                        onChange={(val) =>
+                                            handleReportChange("preparedBy", val)
                                         }
-                                        className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm
-                                            focus:ring-2 focus:ring-blue-500 outline-none"
-                                        placeholder="Prepared by name"
+                                        options={incharges}
+                                        loading={inchargesLoading}
                                     />
                                 </div>
 

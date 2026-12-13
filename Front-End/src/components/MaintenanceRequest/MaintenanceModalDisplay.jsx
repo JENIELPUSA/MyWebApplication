@@ -4,6 +4,36 @@ import AddRequest from "./AddRequest";
 import { AuthContext } from "../../contexts/AuthContext";
 import LoadingTableSpinner from "../ReusableComponent/loadingTableSpiner";
 
+// ==========================================
+// STAR RATING COMPONENT
+// ==========================================
+const StarRating = ({ value, size = "text-base" }) => {
+  const rating = Number(value);
+
+  if (!rating || Number.isNaN(rating) || rating <= 0) {
+    return <span className="text-gray-400">---</span>;
+  }
+
+  const rounded = Math.min(5, Math.max(0, Math.round(rating)));
+
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 ${size}`}
+      title={`${rating} / 5`}
+    >
+      {[1, 2, 3, 4, 5].map((star) => (
+        <span
+          key={star}
+          className={star <= rounded ? "text-yellow-400" : "text-gray-300"}
+        >
+          ★
+        </span>
+      ))}
+      <span className="ml-1 text-xs text-gray-500">({rating})</span>
+    </span>
+  );
+};
+
 const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
   const { authToken, role } = useContext(AuthContext);
   const [isFormModalOpen, setFormModalOpen] = useState(false);
@@ -85,6 +115,10 @@ const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
     return String(feedback);
   };
 
+  // Kunin ang rating (galing sa controller o sa feedback object)
+  const getRating = (data) =>
+    data?.FeedbackRating ?? data?.feedback?.rating ?? null;
+
   const getDisplayValue = (value) => {
     if (value === null || value === undefined || value === "") return "---";
     if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -139,6 +173,7 @@ const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
                   <th className="p-3">Technician</th>
                   <th className="p-3 text-center">Status</th>
                   <th className="p-3">Remarks</th>
+                  <th className="p-3 text-center">Rating</th>
                   <th className="p-3 text-center">
                     {role === "User" ? (
                       <button
@@ -156,13 +191,13 @@ const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
               <tbody className="text-gray-700">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="p-10 text-center">
+                    <td colSpan={8} className="p-10 text-center">
                       <LoadingTableSpinner />
                     </td>
                   </tr>
                 ) : request.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-10 text-center text-gray-400">
+                    <td colSpan={8} className="p-10 text-center text-gray-400">
                       No Records Found
                     </td>
                   </tr>
@@ -197,6 +232,9 @@ const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
                       </td>
                       <td className="p-3 text-gray-500 max-w-[200px] truncate">
                         {data.Remarks || "---"}
+                      </td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        <StarRating value={getRating(data)} />
                       </td>
                       <td className="p-3 text-center">
                         <button
@@ -355,6 +393,12 @@ const MaintenanceModalDisplay = ({ Lab, Equip, onClose }) => {
                   <p className="font-medium whitespace-pre-wrap">
                     {getDisplayValue(selectedRecord.Remarks)}
                   </p>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500 block">Rating</span>
+                  <div className="mt-1">
+                    <StarRating value={getRating(selectedRecord)} size="text-xl" />
+                  </div>
                 </div>
                 <div>
                   <span className="text-xs text-gray-500 block">Feedback</span>

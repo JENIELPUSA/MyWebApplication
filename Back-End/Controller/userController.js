@@ -1030,3 +1030,31 @@ exports.DisplayAllTypesOfTechnician = AsyncErrorHandler(async (req, res) => {
     data,
   });
 });
+
+exports.DisplayAllIncharge = AsyncErrorHandler(async (req, res) => {
+  req.query.role = "User";
+
+  const features = new Apifeatures(user.find(), req.query)
+    .filter()
+    .sort()
+    .limitFields()
+    .paginate();
+
+  let displayuser = await features.query;
+
+  if (!displayuser || displayuser.length === 0) {
+    return res.status(404).json({
+      status: "fail",
+      message: "No technicians found"
+    });
+  }
+
+
+  console.log("displayuser", displayuser)
+
+  res.status(200).json({
+    status: "success",
+    totalUser: displayuser.length,
+    data: displayuser,
+  });
+});

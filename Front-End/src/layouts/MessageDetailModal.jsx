@@ -1,3 +1,4 @@
+// components/MessageDetailModal.jsx
 import { useState, useContext } from "react";
 import {
     FileText,
@@ -23,11 +24,13 @@ import {
     Shield,
     Clock,
     ThumbsUp,
-    ThumbsDown
+    ThumbsDown,
+    Star
 } from "lucide-react";
 import { MaintenanceRequestContext } from "../contexts/MaintenanceRequestContext/MaintenanceRequestContext";
 import { AuthContext } from "../contexts/AuthContext";
 import { UserDataContext } from "../contexts/UserContext/UserContext";
+import { SetScheduleModal } from "./SetScheduleModal";
 
 // Helper functions
 const isEmptyOrWhitespace = (value) => {
@@ -102,6 +105,13 @@ const getPriorityBg = (priority) => {
     return "bg-slate-100 dark:bg-slate-700/30";
 };
 
+// Rating -> feedback type
+// 4-5 stars = Satisfied, 1-3 stars = Dissatisfied
+// (Palitan ang 4 ng 5 kung 5 stars lang dapat ang Satisfied)
+const SATISFIED_MIN_RATING = 4;
+const getFeedbackTypeFromRating = (rating) =>
+    rating >= SATISFIED_MIN_RATING ? "Satisfied" : "Dissatisfied";
+
 export const MessageDetailModal = ({
     selectedMessage,
     onClose,
@@ -126,7 +136,12 @@ export const MessageDetailModal = ({
     const [isSubmittingRemarks, setIsSubmittingRemarks] = useState(false);
     const [showConfirmation, setShowConfirmation] = useState(false);
 
-    // NEW: Technician Type States
+    // TECHNICIAN CONFIRM (with schedule) STATES
+    const [showScheduleModal, setShowScheduleModal] = useState(false);
+    const [isConfirming, setIsConfirming] = useState(false);
+    const [confirmSuccess, setConfirmSuccess] = useState(false);
+
+    // Technician Type States
     const [selectedTechnicianType, setSelectedTechnicianType] = useState("");
     const [technicianTypeError, setTechnicianTypeError] = useState("");
 
@@ -138,6 +153,8 @@ export const MessageDetailModal = ({
     const [showFeedbackPopup, setShowFeedbackPopup] = useState(false);
     const [feedbackType, setFeedbackType] = useState("");
     const [feedbackMessage, setFeedbackMessage] = useState("");
+    const [feedbackRating, setFeedbackRating] = useState(0);
+    const [hoverRating, setHoverRating] = useState(0);
     const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
 
     if (!selectedMessage) return null;
@@ -157,7 +174,7 @@ export const MessageDetailModal = ({
             return;
         }
 
-        // NEW: Validate technician type
+        // Validate technician type
         if (!selectedTechnicianType) {
             setTechnicianTypeError("Please select a technician type.");
             return;
@@ -171,7 +188,7 @@ export const MessageDetailModal = ({
                 MessageId: selectedMessage.id || selectedMessage.data?._id,
                 status: "AssignedTechnician",
                 levelprioritized: selectedPriority,
-                types_of_technician: selectedTechnicianType, // NEW: Added to payload
+                types_of_technician: selectedTechnicianType,
             };
 
             console.log("📤 ASSIGN PAYLOAD:", payload);
@@ -233,12 +250,53 @@ export const MessageDetailModal = ({
     };
 
     // =============================================
+    // TECHNICIAN CONFIRM (status: "Approved" + SetSchedule)
+    // Dapat ito ang una bago makapag-add ng Remarks
+    // =============================================
+    const handleConfirmWithSchedule = async (scheduleDate) => {
+        setIsConfirming(true);
+        try {
+            const requestId = selectedMessage.data?.RequestID || selectedMessage.data?._id;
+            const messageId = selectedMessage.id || selectedMessage.data?._id;
+
+            const payload = {
+                RequestId: requestId,
+                MessageId: messageId,
+                status: "Approved",
+                SetSchedule: scheduleDate.toISOString(),
+            };
+
+            console.log("📤 CONFIRM PAYLOAD:", JSON.stringify(payload, null, 2));
+
+            const result = await UpdateAssignTechnician(payload);
+            console.log("Confirm response:", result);
+
+            // I-update ang local data para lumabas agad ang "Add Remarks"
+            selectedMessage.data.RequestStatus = result?.data?.Status || "Approved";
+            selectedMessage.data.SetSchedule =
+                result?.data?.SetSchedule || scheduleDate.toISOString();
+
+            setShowScheduleModal(false);
+            setConfirmSuccess(true);
+
+            if (onApprove) {
+                onApprove(requestId);
+            }
+        } catch (error) {
+            console.error("❌ Error confirming task:", error);
+            if (onAssignError) onAssignError(error);
+        } finally {
+            setIsConfirming(false);
+        }
+    };
+
+    // =============================================
     // HANDLE OPEN REMARKS POPUP
     // =============================================
     const handleOpenRemarksPopup = () => {
         const status = getDisplayValue(selectedMessage.data?.RequestStatus);
-        if (status !== "Accepted" && status !== "Approved") {
-            alert("Remarks can only be added when the request is Accepted.");
+        if (status !== "Approved") {
+            alert("Please confirm the task and set a schedule first before adding remarks.");
             return;
         }
 
@@ -313,11 +371,21 @@ export const MessageDetailModal = ({
     };
 
     // =============================================
+    // HANDLE RATING CHANGE (auto-select Satisfied / Dissatisfied)
+    // =============================================
+    const handleRatingChange = (rating) => {
+        setFeedbackRating(rating);
+        setFeedbackType(getFeedbackTypeFromRating(rating));
+    };
+
+    // =============================================
     // HANDLE OPEN FEEDBACK POPUP
     // =============================================
     const handleOpenFeedbackPopup = () => {
         setFeedbackType("");
         setFeedbackMessage("");
+        setFeedbackRating(0);
+        setHoverRating(0);
         setShowFeedbackPopup(true);
     };
 
@@ -325,6 +393,11 @@ export const MessageDetailModal = ({
     // HANDLE SUBMIT FEEDBACK
     // =============================================
     const handleSubmitFeedback = async () => {
+        if (!feedbackRating) {
+            alert("Please select a star rating.");
+            return;
+        }
+
         if (!feedbackType) {
             alert("Please select feedback type (Satisfied or Dissatisfied).");
             return;
@@ -340,16 +413,19 @@ export const MessageDetailModal = ({
             const requestId = selectedMessage.data?.RequestID || selectedMessage.data?._id;
             const messageId = selectedMessage.id || selectedMessage.data?._id;
 
+            const feedbackData = {
+                type: feedbackType,
+                rating: feedbackRating,
+                message: feedbackMessage.trim(),
+                submittedBy: role || "User",
+                submittedAt: new Date().toISOString()
+            };
+
             const payload = {
                 RequestId: requestId,
                 MessageId: messageId,
                 status: "Completed",
-                feedback: {
-                    type: feedbackType,
-                    message: feedbackMessage.trim(),
-                    submittedBy: role || "User",
-                    submittedAt: new Date().toISOString()
-                }
+                feedback: feedbackData
             };
 
             console.log("📤 SUBMIT FEEDBACK PAYLOAD:", JSON.stringify(payload, null, 2));
@@ -362,12 +438,7 @@ export const MessageDetailModal = ({
 
             if (result.data) {
                 selectedMessage.data.RequestStatus = result.data.Status || "FeedbackSubmitted";
-                selectedMessage.data.feedback = {
-                    type: feedbackType,
-                    message: feedbackMessage.trim(),
-                    submittedBy: role || "User",
-                    submittedAt: new Date().toISOString()
-                };
+                selectedMessage.data.feedback = feedbackData;
             }
 
             setTimeout(() => {
@@ -428,10 +499,14 @@ export const MessageDetailModal = ({
     const isPending = currentStatus === "Pending";
     const isApproved = currentStatus === "Approved";
     const isAccepted = currentStatus === "Accepted";
+    const isAssignedStatus = currentStatus === "Assigned";
     const isInchargedConfirmed = currentStatus === "InchargedConfirmed";
     const isInchargeConfirmation = currentStatus === "InchargeConfirmation";
     const isFeedbackSubmitted = currentStatus === "FeedbackSubmitted";
     const isCompleted = currentStatus === "Completed";
+
+    // Technician role check
+    const isTechnician = role?.toLowerCase() === "technician";
 
     // =============================================
     // SHOW FEEDBACK BUTTON
@@ -445,16 +520,29 @@ export const MessageDetailModal = ({
     // =============================================
     // BUTTON VISIBILITY - HIDE ALL WHEN ISREASSIGN IS TRUE
     // =============================================
-    const showRemarksButton = !isReassign && isAssignedTechnician && (isAccepted || isApproved);
 
-    // ✅ "Accept" button — shows ONLY when status is Pending
+    // "Confirm Task" — technician pa lang, hindi pa nakaka-confirm (hindi pa Approved)
+    const showConfirmButton =
+        !isReassign &&
+        isTechnician &&
+        isAssignedTechnician &&
+        (isAccepted || isAssignedStatus);
+
+    // "Add Remarks" — pagkatapos lang mag-confirm ng technician (Approved)
+    const showRemarksButton =
+        !isReassign &&
+        isTechnician &&
+        isAssignedTechnician &&
+        isApproved;
+
+    // "Accept" button — shows ONLY when status is Pending
     const showApproveButton =
         !isReassign &&
         isPending &&
         !isInchargedConfirmed &&
         !isCompleted;
 
-    // ✅ "Assign Technician" — shows ONLY when status is Accepted (or Approved)
+    // "Assign Technician" — shows ONLY when status is Accepted (or Approved)
     // HIDE kapag Waiting For Incharge Feedback / Feedback Submitted
     const showAssignButton =
         !isReassign &&
@@ -533,6 +621,25 @@ export const MessageDetailModal = ({
                                             ? `Your feedback has been recorded. Thank you for your response.`
                                             : `You have successfully accepted the maintenance task. ${remarks ? ` Remarks: "${remarks}"` : ''}`
                                         }
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TECHNICIAN CONFIRMED BANNER */}
+                    {confirmSuccess && !showConfirmation && (
+                        <div className="mx-6 mt-6 p-4 rounded-xl bg-teal-50 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800">
+                            <div className="flex items-start gap-3">
+                                <div className="p-1.5 rounded-full bg-teal-100 dark:bg-teal-900/50 shrink-0">
+                                    <Check size={18} className="text-teal-600 dark:text-teal-400" />
+                                </div>
+                                <div className="flex-1">
+                                    <p className="text-sm font-semibold text-teal-800 dark:text-teal-300">
+                                        Task Confirmed
+                                    </p>
+                                    <p className="text-xs text-teal-600 dark:text-teal-400 mt-0.5">
+                                        Scheduled on {formatFullDate(selectedMessage.data?.SetSchedule)}. You can now add your remarks.
                                     </p>
                                 </div>
                             </div>
@@ -682,6 +789,19 @@ export const MessageDetailModal = ({
                             </p>
                         </div>
 
+                        {/* SCHEDULE (set by technician on confirm) */}
+                        {selectedMessage.data?.SetSchedule && (
+                            <div className="flex items-start gap-3">
+                                <Clock size={18} className="text-teal-500 mt-1 shrink-0" />
+                                <p className="leading-7">
+                                    The task is scheduled on{" "}
+                                    <span className="font-medium text-slate-800 dark:text-slate-100">
+                                        {formatFullDate(selectedMessage.data.SetSchedule)}
+                                    </span>.
+                                </p>
+                            </div>
+                        )}
+
                         {hasAdditionalInfo && (
                             <div className="flex items-start gap-3 p-4 rounded-xl border-l-4 border-yellow-500 bg-yellow-50 dark:bg-yellow-950/20 shadow-sm">
                                 <AlertTriangle size={18} className="text-yellow-500 mt-0.5 shrink-0" />
@@ -714,6 +834,7 @@ export const MessageDetailModal = ({
                             </div>
                         )}
 
+                        {/* FEEDBACK DISPLAY (if already submitted) */}
                         {isFeedbackSubmitted && selectedMessage.data?.feedback && (
                             <div className={`flex items-start gap-3 p-4 rounded-xl border-l-4 ${selectedMessage.data.feedback.type === "Satisfied"
                                 ? "border-green-500 bg-green-50 dark:bg-green-950/20"
@@ -727,6 +848,19 @@ export const MessageDetailModal = ({
                                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                                         Your Feedback ({selectedMessage.data.feedback.type})
                                     </p>
+                                    {selectedMessage.data.feedback.rating > 0 && (
+                                        <div className="flex items-center gap-0.5 mb-1">
+                                            {[1, 2, 3, 4, 5].map((s) => (
+                                                <Star
+                                                    key={s}
+                                                    size={14}
+                                                    className={s <= selectedMessage.data.feedback.rating
+                                                        ? "fill-yellow-400 text-yellow-400"
+                                                        : "text-slate-300 dark:text-slate-600"}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
                                     <p className="leading-6 text-slate-700 dark:text-slate-200">
                                         "{getDisplayValue(selectedMessage.data.feedback.message)}"
                                     </p>
@@ -765,6 +899,18 @@ export const MessageDetailModal = ({
                                 </button>
                             )}
 
+                            {/* CONFIRM TASK (technician) — kailangan muna bago ang Remarks */}
+                            {showConfirmButton && (
+                                <button
+                                    onClick={() => setShowScheduleModal(true)}
+                                    disabled={isConfirming}
+                                    className="px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 bg-teal-600 hover:bg-teal-700 text-white shadow-md hover:shadow-lg disabled:opacity-50"
+                                >
+                                    <Calendar size={16} />
+                                    Confirm Task
+                                </button>
+                            )}
+
                             {showRemarksButton && (
                                 <button
                                     onClick={handleOpenRemarksPopup}
@@ -785,7 +931,7 @@ export const MessageDetailModal = ({
                                             }
                                             setSelectedPriority("");
                                             setPriorityError("");
-                                            // NEW: Reset Technician Type states
+                                            // Reset Technician Type states
                                             setSelectedTechnicianType("");
                                             setTechnicianTypeError("");
                                             setShowAssignDropdown(!showAssignDropdown);
@@ -921,7 +1067,6 @@ export const MessageDetailModal = ({
                                                                 <option value="">Loading technicians...</option>
                                                             ) : technicians && technicians.length > 0 ? (
                                                                 <>
-                                                                    {/* FIX: placeholder option para tugma ang nakikita sa screen at ang selectedTechnician state */}
                                                                     <option value="">Select Technician...</option>
                                                                     {technicians.map((tech) => {
                                                                         const techId = tech._id || tech.id;
@@ -938,7 +1083,6 @@ export const MessageDetailModal = ({
                                                             )}
                                                         </select>
 
-                                                        {/* Loading indicator specifically for this dropdown */}
                                                         {isLoadingTechnicians && selectedTechnicianType && (
                                                             <p className="text-xs text-slate-400 flex items-center gap-1">
                                                                 <Loader2 size={12} className="animate-spin" />
@@ -980,7 +1124,6 @@ export const MessageDetailModal = ({
                                                     <div className="flex gap-3 pt-2">
                                                         <button
                                                             onClick={handleAssignTechnician}
-                                                            // UPDATED: Added !selectedTechnicianType to disabled condition
                                                             disabled={!selectedTechnician || !selectedPriority || !selectedTechnicianType || isAssigning || isLoadingTechnicians}
                                                             className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2 ${!selectedTechnician || !selectedPriority || !selectedTechnicianType || isAssigning || isLoadingTechnicians
                                                                 ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
@@ -1044,7 +1187,7 @@ export const MessageDetailModal = ({
                                 </button>
                             )}
 
-                            {!isReassign && isAssignedTechnician && (isAccepted || isApproved) && !showRemarksButton && (
+                            {!isReassign && isAssignedTechnician && (isAccepted || isApproved) && !showRemarksButton && !showConfirmButton && (
                                 <span className="px-4 py-2 rounded-lg text-sm font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 flex items-center gap-2">
                                     <Check size={16} />
                                     Already Accepted ✓
@@ -1195,7 +1338,7 @@ export const MessageDetailModal = ({
                         }
                     }}
                 >
-                    <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full animate-in slide-in-from-bottom-4 duration-300 border border-slate-200 dark:border-slate-700">
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-in slide-in-from-bottom-4 duration-300 border border-slate-200 dark:border-slate-700">
                         <div className="border-b border-slate-200 dark:border-slate-700 px-6 py-4 flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-full bg-indigo-100 dark:bg-indigo-900/30">
@@ -1231,6 +1374,45 @@ export const MessageDetailModal = ({
                                 </p>
                             </div>
 
+                            {/* STAR RATING */}
+                            <div>
+                                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                                    Rate your experience
+                                    <span className="text-red-500 text-xs">*Required</span>
+                                </label>
+                                <div
+                                    className="flex items-center gap-1 mt-2"
+                                    onMouseLeave={() => setHoverRating(0)}
+                                >
+                                    {[1, 2, 3, 4, 5].map((star) => {
+                                        const isActive = star <= (hoverRating || feedbackRating);
+                                        return (
+                                            <button
+                                                key={star}
+                                                type="button"
+                                                onClick={() => handleRatingChange(star)}
+                                                onMouseEnter={() => setHoverRating(star)}
+                                                className="p-1 transition-transform hover:scale-110 focus:outline-none"
+                                                aria-label={`${star} star${star > 1 ? "s" : ""}`}
+                                            >
+                                                <Star
+                                                    size={32}
+                                                    className={`transition-colors ${isActive
+                                                        ? "fill-yellow-400 text-yellow-400"
+                                                        : "text-slate-300 dark:text-slate-600"}`}
+                                                />
+                                            </button>
+                                        );
+                                    })}
+                                    {feedbackRating > 0 && (
+                                        <span className="ml-3 text-sm font-medium text-slate-600 dark:text-slate-300">
+                                            {feedbackRating} / 5
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* SATISFIED / DISSATISFIED (auto-selected from rating, can still be changed manually) */}
                             <div>
                                 <label className="text-sm font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
                                     How was your experience?
@@ -1299,8 +1481,8 @@ export const MessageDetailModal = ({
                             </button>
                             <button
                                 onClick={handleSubmitFeedback}
-                                disabled={isSubmittingFeedback || !feedbackType || !feedbackMessage.trim()}
-                                className={`px-6 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${isSubmittingFeedback || !feedbackType || !feedbackMessage.trim()
+                                disabled={isSubmittingFeedback || !feedbackRating || !feedbackType || !feedbackMessage.trim()}
+                                className={`px-6 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${isSubmittingFeedback || !feedbackRating || !feedbackType || !feedbackMessage.trim()
                                     ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
                                     : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md hover:shadow-lg'
                                     }`}
@@ -1321,6 +1503,19 @@ export const MessageDetailModal = ({
                     </div>
                 </div>
             )}
+
+            {/* SET SCHEDULE MODAL — technician confirm */}
+            <SetScheduleModal
+                open={showScheduleModal}
+                onClose={() => {
+                    if (!isConfirming) setShowScheduleModal(false);
+                }}
+                onConfirm={handleConfirmWithSchedule}
+                isSubmitting={isConfirming}
+                title="Confirm Task & Set Schedule"
+                description="Select when you will work on this request. You can add remarks after confirming."
+                confirmLabel="Confirm Task"
+            />
         </>
     );
 };

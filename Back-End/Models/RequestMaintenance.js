@@ -1,5 +1,37 @@
 const mongoose = require("mongoose");
 
+// Feedback sub-schema
+// NOTE: may field na pinangalanang "type", kaya gumamit ng typeKey: "$type"
+// para hindi ituring ng Mongoose na type declaration ang field na "type".
+const FeedbackSchema = new mongoose.Schema(
+  {
+    type: {
+      $type: String,
+      enum: ["Satisfied", "Dissatisfied", ""],
+      default: "",
+    },
+    rating: {
+      $type: Number,
+      min: 1,
+      max: 5,
+      default: null,
+    },
+    message: {
+      $type: String,
+      default: "",
+    },
+    submittedBy: {
+      $type: String,
+      default: "User",
+    },
+    submittedAt: {
+      $type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false, typeKey: "$type" }
+);
+
 // Define the MaintenanceRequest schema
 const MaintenanceRequestSchema = new mongoose.Schema(
   {
@@ -12,7 +44,7 @@ const MaintenanceRequestSchema = new mongoose.Schema(
       unique: true, // Ensures uniqueness for Ref
     },
     Description: {
-      type: String,// Description is required
+      type: String, // Description is required
     },
     Remarks: {
       type: String,
@@ -22,60 +54,47 @@ const MaintenanceRequestSchema = new mongoose.Schema(
     Status: {
       type: String,
     },
+
+    // Feedback (with star rating)
     feedback: {
-      type: {
-        type: String,
-        default: ""
-      },
-      message: {
-        type: String,
-        default: ""
-      },
-      submittedBy: {
-        type: String,
-        default: "User"
-      },
-      submittedAt: {
-        type: Date,
-        default: Date.now
-      }
+      type: FeedbackSchema,
+      default: () => ({}),
     },
+
     Equipments: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Equipment", // Reference to the Equipment model
     },
 
-    
     DepartmentHead: {
       type: String,
-      default: ""
+      default: "",
     },
     ContactPerson: {
       type: String,
-      default: ""
+      default: "",
     },
     ContactEmail: {
       type: String,
-      default: ""
+      default: "",
     },
     ContactPhone: {
       type: String,
-      default: ""
+      default: "",
     },
     location_areas: {
       type: String,
-      default: ""
+      default: "",
     },
     type_works: {
       type: String,
-      default: ""
+      default: "",
     },
     Printed_name_requestor: {
       type: String,
-      default: ""
+      default: "",
     },
-    isConfirmed: {type:Boolean, default: false},
-
+    isConfirmed: { type: Boolean, default: false },
 
     Department: {
       type: mongoose.Schema.Types.ObjectId,
@@ -94,12 +113,11 @@ const MaintenanceRequestSchema = new mongoose.Schema(
 
     levelprioritized: {
       type: String,
-      enum: ["Low", "Medium", "High"]
+      enum: ["Low", "Medium", "High"],
     },
-    Technician:
-    {
+    Technician: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "User", // Reference to the Equipment model
+      ref: "User", // Reference to the User model
     },
 
     read: { type: Boolean, default: false }, // Para sa unread status

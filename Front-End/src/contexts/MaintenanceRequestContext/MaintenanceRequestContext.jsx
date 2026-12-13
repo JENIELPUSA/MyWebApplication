@@ -191,7 +191,7 @@ export const MaintenanceRequestProvider = ({ children }) => {
   const addDescription = async (formValues) => {
     try {
 
-      console.log("formValues",formValues)
+      console.log("formValues", formValues)
       const payload = {
         Description: formValues.Description,
         Equipments: formValues.Equipments,
@@ -307,6 +307,7 @@ export const MaintenanceRequestProvider = ({ children }) => {
     action,
     SetSchedule,
     levelprioritized,
+    types_of_technician,
     MessageId = null,
   }) => {
     try {
@@ -347,11 +348,41 @@ export const MaintenanceRequestProvider = ({ children }) => {
         return { success: false, error: message };
       }
 
+      // =============================================
+      // VALIDATE FEEDBACK RATING (1 - 5)
+      // =============================================
+      let cleanFeedback = feedback;
+      if (feedback && typeof feedback === "object") {
+        const hasRating =
+          feedback.rating !== undefined &&
+          feedback.rating !== null &&
+          String(feedback.rating).trim() !== "";
+
+        if (hasRating) {
+          const ratingNumber = Number(feedback.rating);
+
+          if (
+            !Number.isInteger(ratingNumber) ||
+            ratingNumber < 1 ||
+            ratingNumber > 5
+          ) {
+            const message =
+              "Invalid rating. Please provide a rating from 1 to 5 stars.";
+            setModalStatus("failed");
+            setShowModal(true);
+            setCustomError(message);
+            return { success: false, error: message };
+          }
+
+          cleanFeedback = { ...feedback, rating: ratingNumber };
+        }
+      }
+
       const payload = {
         status,
         remarks,
         LaboratoryEnchargeId,
-        feedback,
+        feedback: cleanFeedback,
         action,
         technicianId,
         ...(MessageId ? { MessageId } : {}),
@@ -364,6 +395,11 @@ export const MaintenanceRequestProvider = ({ children }) => {
           levelprioritized !== null &&
           String(levelprioritized).trim() !== ""
           ? { levelprioritized }
+          : {}),
+        ...(types_of_technician !== undefined &&
+          types_of_technician !== null &&
+          String(types_of_technician).trim() !== ""
+          ? { types_of_technician }
           : {}),
       };
 

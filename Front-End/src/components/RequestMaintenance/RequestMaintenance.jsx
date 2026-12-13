@@ -1,7 +1,6 @@
 import React from "react";
 import { useLocation, Link } from "react-router-dom";
 import MaintenanceDisplay from "../Maintenance/MaintenanceDisplay";
-import { motion } from "framer-motion";
 
 function RequestMaintenance() {
     const location = useLocation();
